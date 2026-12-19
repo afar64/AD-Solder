@@ -52,6 +52,12 @@ export function drawing(markup) {
 export class Schematic {
   constructor(pick, say) {
     this.host = $('schematic')
+    this.observer = new ResizeObserver(() => {
+      if (!this.svg || !this.host.clientWidth || !this.host.clientHeight) return
+      if (this.tracking) this.frame(this.tracking)
+      else this.draw()
+    })
+    this.observer.observe(this.host)
     this.pick = pick
     this.say = say
     this.host.addEventListener(
@@ -79,6 +85,7 @@ export class Schematic {
         return
       }
       const scale = this.svg.getScreenCTM().a
+      this.tracking = null
       this.x = d.cx - (e.clientX - d.x) / scale
       this.y = d.cy - (e.clientY - d.y) / scale
       this.draw()
@@ -104,8 +111,10 @@ export class Schematic {
     $('schMinus').onclick = () => this.zoom(1 / 1.4)
     $('schLink').onclick = () => this.follow(this.active || [], true)
   }
-  load(b) {
+  load(b, done, doneStyle) {
     this.board = b
+    this.done = done
+    this.doneStyle = doneStyle
     this.parts = new Map(b.parts.map((p) => [p.ref, p]))
     this.active = []
     this.links = linkSheets(b)
@@ -113,8 +122,6 @@ export class Schematic {
     this.svg = null
     this.host.replaceChildren()
     $('sheet').replaceChildren()
-    document.body.classList.toggle('with-sheet', !!b.sheets?.length)
-    $('switchSheet').hidden = !b.sheets?.length
     if (!b.sheets?.length) return
     let best = 0,
       score = -1
@@ -148,14 +155,23 @@ export class Schematic {
   }
   fit() {
     if (!this.svg) return
+    this.tracking = null
     this.x = this.sheet.w / 2
     this.y = this.sheet.h / 2
     this.k = 1
     this.draw()
   }
+  viewport() {
+    const width = this.host.clientWidth || this.sheet.w
+    const height = this.host.clientHeight || this.sheet.h
+    return { width, height, scale: Math.min(width / this.sheet.w, height / this.sheet.h) }
+  }
   draw() {
-    const w = this.sheet.w / this.k,
-      h = this.sheet.h / this.k
+    // Record the full visible extent so a landscape PNG also contains the
+    // top and bottom of a tall on-screen viewport.
+    const { width, height, scale } = this.viewport()
+    const w = width / (scale * this.k)
+    const h = height / (scale * this.k)
     this.svg.setAttribute('viewBox', [this.x - w / 2, this.y - h / 2, w, h].join(' '))
   }
   point(e) {
@@ -163,6 +179,7 @@ export class Schematic {
   }
   zoom(f, p = { x: this.x, y: this.y }) {
     if (!this.svg) return
+    this.tracking = null
     const n = Math.max(0.75, Math.min(120, this.k * f))
     this.x = p.x + ((this.x - p.x) * this.k) / n
     this.y = p.y + ((this.y - p.y) * this.k) / n
@@ -181,25 +198,36 @@ export class Schematic {
     if (hits.length && !hits.some((x) => x.sheet === this.sheet))
       this.open(this.board.sheets.indexOf(hits[0].sheet))
     const local = this.mark(parts)
-    if (!local.length || !focus) return
+    this.tracking = local.length && focus ? local : null
+    if (this.tracking) this.frame(local)
+  }
+  frame(local) {
     const l = Math.min(...local.map((s) => s.x - s.w / 2)),
       r = Math.max(...local.map((s) => s.x + s.w / 2))
     const t = Math.min(...local.map((s) => s.y - s.h / 2)),
       b = Math.max(...local.map((s) => s.y + s.h / 2))
     this.x = (l + r) / 2
     this.y = (t + b) / 2
-    this.k = Math.max(
-      1,
-      Math.min(25, (0.75 * this.sheet.w) / (r - l + 120), (0.75 * this.sheet.h) / (b - t + 120)),
-    )
+    // SVG fits the sheet into the panel. Use the actual panel aspect ratio
+    // when framing groups spread vertically across a landscape sheet.
+    const { width, height, scale } = this.viewport()
+    const focusScale = 0.75 * Math.min(width / (r - l + 120), height / (b - t + 120))
+    this.k = Math.max(1, Math.min(25, focusScale / scale))
     this.draw()
   }
   mark(parts) {
     if (!this.svg) return []
     const refs = new Set(parts.map((p) => p.ref))
-    const local = this.sheet.symbols.filter((s) => s.targets.some((r) => refs.has(r)))
+    const local = []
     this.overlay.replaceChildren()
-    for (const s of local) {
+    for (const s of this.sheet.symbols) {
+      const selected = s.targets.some((r) => refs.has(r))
+      // A shared symbol is not proof that every physical part was soldered.
+      const finished =
+        s.targets.length === 1 && this.done.has(s.targets[0]) && this.doneStyle !== 'original'
+      if (!selected && !finished) continue
+      if (selected) local.push(s)
+      const ink = this.doneStyle === 'dim' ? '#334155' : '#029269'
       const rect = document.createElementNS(ns, 'rect')
       const at = {
         x: s.x - s.w / 2 - 3,
@@ -207,15 +235,17 @@ export class Schematic {
         width: s.w + 6,
         height: s.h + 6,
         rx: 3,
-        stroke: '#fa6705',
-        'stroke-width': 2.8,
+        stroke: selected ? '#fa6705' : ink,
+        'stroke-width': selected ? 2.8 : 1.3,
         'vector-effect': 'non-scaling-stroke',
-        fill: '#ffb300',
-        'fill-opacity': 0.22,
-        'data-ref': s.ref,
+        fill: finished ? ink : '#ffb300',
+        'fill-opacity': finished ? 0.3 : 0.22,
       }
+      if (selected) at['data-ref'] = s.ref
+      if (finished) at['data-done-ref'] = s.targets[0]
       for (const [k, v] of Object.entries(at)) rect.setAttribute(k, v)
-      this.overlay.append(rect)
+      if (selected) this.overlay.append(rect)
+      else this.overlay.prepend(rect)
     }
     $('schCount').textContent = refs.size
       ? local.length

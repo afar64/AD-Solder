@@ -1,4 +1,5 @@
 import { Schematic } from './schematic.js'
+import { setupLayout } from './layout.js'
 import { resolveProject, variants, applyVariant, fromAdSelection } from './project.js'
 import { Viewer } from './viewer.js'
 import { demo } from './demo.js'
@@ -19,6 +20,8 @@ const icons = {
   turn: 'M3 9a9 9 0 1 1 0 6M3 3v6h6',
   layers: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   fit: 'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+  expand: 'M8 3H3v5m0-5 6 6m7-6h5v5m0-5-6 6M3 16v5h5m-5 0 6-6m12 1v5h-5m5 0-6-6',
+  layout: 'M3 4h18v16H3zM8 4v16m8-16v16',
   aim: 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0m-8-11v5m0 12v5M1 12h5m12 0h5m-11 0v.01',
 }
 for (const i of document.querySelectorAll('i[data-icon]')) {
@@ -97,10 +100,31 @@ const schematic = new Schematic((p) => {
   pick(p)
   viewer.focus([p])
 }, say)
-$('switchSheet').onclick = () => {
-  const show = document.body.classList.toggle('with-sheet')
-  $('switchSheet').textContent = show ? '隐藏原理图' : '显示原理图'
+function setDoneStyle() {
+  const style = $('doneStyle').value
+  document.body.dataset.done = viewer.s.doneStyle = schematic.doneStyle = style
+  if (board) {
+    viewer.update()
+    schematic.mark(active)
+  }
 }
+const appearanceKey = 'solder-assistant/appearance/1'
+try {
+  const style = localStorage.getItem(appearanceKey)
+  if ([...$('doneStyle').options].some((o) => o.value === style)) $('doneStyle').value = style
+} catch {
+  // File viewers may block local storage.
+}
+setDoneStyle()
+$('doneStyle').onchange = () => {
+  setDoneStyle()
+  try {
+    localStorage.setItem(appearanceKey, $('doneStyle').value)
+  } catch {
+    say('已焊外观仅在当前页面生效')
+  }
+}
+const layout = setupLayout(say)
 function readState(embedded) {
   let fallback = new Set()
   if (embedded) fallback = validateState(embedded, key, board.parts)
@@ -146,9 +170,9 @@ function setBoard(b, id, embedded) {
   for (const [c, n] of [...counts].sort((a, b) => b[1] - a[1] || compare(a[0], b[0])))
     $('type').add(new Option(c + ' (' + n + ')', c))
   $('loading').hidden = true
-  schematic.load(b)
+  layout.load(!!b.sheets?.length)
+  schematic.load(b, done, viewer.s.doneStyle)
   $('dual').hidden = !b.sheets?.length
-  $('switchSheet').textContent = '隐藏原理图'
   showMode('3d')
   viewer.load(b, done)
   const warnings = []
@@ -195,7 +219,7 @@ $('variant').onchange = () => {
   key = board.baseKey + (variant ? '@' + (variant.id || variant.name) : '')
   undo = []
   done = readState()
-  viewer.done = done
+  viewer.done = schematic.done = done
   clearFilters()
   refreshModels()
   const swaps = board.parts.filter((p) => p.alternate).map((p) => p.ref)
@@ -349,11 +373,18 @@ function hover(p, e) {
   tip.hidden = !p
   if (p) {
     tip.textContent = [p.ref, p.value, p.foot, viewer.modelInfo(p)].filter(Boolean).join(' · ')
-    const rect = $('view').getBoundingClientRect()
+    const view = $('view')
+    const rect = view.getBoundingClientRect()
     tip.style.left =
-      Math.max(3, Math.min(rect.width - tip.offsetWidth - 5, e.clientX - rect.left + 16)) + 'px'
+      Math.max(
+        3,
+        Math.min(view.clientWidth - tip.offsetWidth - 5, (e.clientX - rect.left) / layout.zoom + 16),
+      ) + 'px'
     tip.style.top =
-      Math.max(3, Math.min(rect.height - tip.offsetHeight - 5, e.clientY - rect.top + 16)) + 'px'
+      Math.max(
+        3,
+        Math.min(view.clientHeight - tip.offsetHeight - 5, (e.clientY - rect.top) / layout.zoom + 16),
+      ) + 'px'
   }
   if (viewer.preview[0] !== p || !p) preview(p ? [p] : [])
 }
@@ -431,7 +462,7 @@ function applyDone(next, record = true) {
     if (undo.length > 60) undo.shift()
   }
   done = next
-  viewer.done = done
+  viewer.done = schematic.done = done
   persist()
   renderList()
   const match = rowMap.get(active[0]?.ref)
@@ -681,27 +712,43 @@ for (const id of ['display', 'silk', 'copper', 'mask', 'tags', 'showSkip', 'ghos
     viewer.s[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value
     viewer.update(['silk', 'copper', 'mask'].includes(id))
   }
-function hidePanels() {
-  $('layerPanel').hidden = true
-  $('exportPanel').hidden = true
-}
-for (const [trigger, panel] of [
+const panels = [
   ['layers', 'layerPanel'],
   ['export', 'exportPanel'],
-]) {
+  ['layout', 'layoutPanel'],
+]
+function hidePanels() {
+  for (const [trigger, panel] of panels) {
+    $(panel).hidden = true
+    $(trigger).setAttribute('aria-expanded', 'false')
+  }
+}
+function positionPanels() {
+  for (const [trigger, panel] of panels) {
+    const node = $(panel)
+    if (node.hidden) continue
+    const rect = $(trigger).getBoundingClientRect()
+    const top = rect.bottom / layout.zoom + 5
+    const right = Math.min(innerWidth - rect.right, innerWidth - node.offsetWidth * layout.zoom - 8)
+    node.style.right = Math.max(5, right / layout.zoom) + 'px'
+    node.style.top = top + 'px'
+    node.style.maxHeight = Math.max(60, innerHeight / layout.zoom - top - 6) + 'px'
+  }
+}
+for (const [trigger, panel] of panels) {
   $(trigger).onclick = (e) => {
     e.stopPropagation()
     const was = $(panel).hidden
     hidePanels()
     if (!was) return
-    const rect = $(trigger).getBoundingClientRect()
-    $(panel).style.right = Math.max(8, innerWidth - rect.right) + 'px'
-    $(panel).style.top = rect.bottom + 6 + 'px'
     $(panel).hidden = false
+    $(trigger).setAttribute('aria-expanded', 'true')
+    positionPanels()
   }
 }
+new ResizeObserver(positionPanels).observe(document.body)
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('#layerPanel')) hidePanels()
+  if (!e.target.closest('#layerPanel, #layoutPanel') || e.target.id === 'resetLayout') hidePanels()
 })
 $('csv').onclick = () => download(base() + '-BOM.csv', csv(board, done), 'text/csv;charset=utf-8')
 $('save').onclick = () =>
@@ -762,11 +809,17 @@ document.addEventListener('keydown', (e) => {
   if (!board) return
   if (document.querySelector('dialog[open]')) return
   if (e.key === 'Escape') {
-    hidePanels()
-    select([], [])
+    if (panels.some(([, id]) => !$(id).hidden)) hidePanels()
+    else if (layout.expanded) layout.expand(false)
+    else select([], [])
     return
   }
-  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return
+  const keyName = e.key.toLowerCase()
+  if (
+    /INPUT|TEXTAREA/.test(e.target.tagName) ||
+    (e.target.tagName === 'SELECT' && !['m', '/'].includes(keyName))
+  )
+    return
   if (e.ctrlKey && e.key.toLowerCase() === 'z') {
     e.preventDefault()
     $('undo').click()
@@ -775,6 +828,8 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.altKey || e.metaKey) return
   const actions = {
     '/': () => {
+      hidePanels()
+      layout.revealList()
       $('search').focus()
       $('search').select()
     },
@@ -782,9 +837,13 @@ document.addEventListener('keydown', (e) => {
     arrowleft: () => step(-1),
     arrowright: () => step(1),
     f: () => viewer.fit(),
+    m: () => {
+      hidePanels()
+      if (!e.repeat) layout.expand()
+    },
     z: () => viewer.focus(active),
   }
-  const act = actions[e.key.toLowerCase()]
+  const act = actions[keyName]
   if (act) {
     e.preventDefault()
     act()

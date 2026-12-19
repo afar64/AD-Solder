@@ -3,12 +3,36 @@ import { rad } from './core.js'
 const plastic = 0x26292c,
   metal = 0xc5cbd0
 function material(color, sheen = false) {
-  return new T.MeshStandardMaterial({
+  const m = new T.MeshStandardMaterial({
     color,
     roughness: sheen ? 0.32 : 0.62,
     metalness: sheen ? 0.48 : 0.03,
     side: T.DoubleSide,
   })
+  m.userData.baseColor = m.color.clone()
+  return m
+}
+
+// Several STEP meshes can share a material. Always tint from its original
+// colour so repeated selections and undo never accumulate adjustments.
+export function styleMaterial(m, finish, selected, ghost) {
+  if (!m?.emissive) return
+  m.color.copy(m.userData.baseColor)
+  if (finish === 'highlight') {
+    m.color.multiplyScalar(0.38)
+    m.emissive.setHex(0x00b782)
+  } else if (finish === 'dim') {
+    m.color.multiplyScalar(0.075)
+    m.emissive.setHex(0x0e1621)
+  } else {
+    m.emissive.setHex(selected ? 0xff881c : 0)
+  }
+  if (m.transparent !== ghost) {
+    m.transparent = ghost
+    m.needsUpdate = true
+  }
+  m.opacity = ghost ? 0.22 : 1
+  m.depthWrite = !ghost
 }
 function mesh(parent, g, m, x, y, z) {
   const obj = new T.Mesh(g, m)

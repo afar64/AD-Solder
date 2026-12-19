@@ -33,20 +33,35 @@
       <div id="name"></div>
       <select id="variant" title="按装配变体设置不装件和替代料" aria-label="装配变体" hidden></select>
       <div class="actions">
-        <button id="open" class="primary"><i data-icon="open"></i>打开工程</button>
+        <button id="open" class="primary" title="打开工程"><i data-icon="open"></i>打开工程</button>
         <input type="file" id="file" accept=".pcbdoc,.prjpcb,.schdoc" multiple hidden />
         <input type="file" id="folder" webkitdirectory multiple hidden /><button
           id="openFolder"
           title="读取工程目录"
         >
-          工程目录</button
-        ><button id="switchSheet" hidden>隐藏原理图</button>
-        <button id="export"><i data-icon="save"></i>导出</button>
+          工程目录
+        </button>
+        <select
+          id="doneStyle"
+          aria-label="已焊元件外观"
+          title="已焊元件在板图、原理图和清单中的显示方式"
+        >
+          <option value="highlight">已焊高亮</option>
+          <option value="dim">已焊暗色</option>
+          <option value="original">已焊原色</option>
+        </select>
+        <button id="expand" aria-pressed="false" aria-keyshortcuts="M">
+          <i data-icon="expand"></i><span id="expandText">放大 PCB</span>
+        </button>
+        <button id="layout" title="调整界面缩放和侧栏" aria-controls="layoutPanel" aria-expanded="false">
+          <i data-icon="layout"></i>布局 <span id="layoutScale">100%</span>
+        </button>
+        <button id="export" title="导出"><i data-icon="save"></i>导出</button>
         <button id="help" aria-label="使用说明" title="使用说明"><i data-icon="help"></i></button>
       </div>
     </header>
     <main>
-      <aside>
+      <aside id="partsPanel">
         <div class="filters">
           <div class="row">
             <strong>元件清单</strong><small id="summary"></small><span class="space"></span
@@ -91,7 +106,16 @@
           </div>
         </div>
       </aside>
-      <div id="schPanel">
+      <div
+        id="listGrip"
+        class="grip"
+        role="separator"
+        tabindex="0"
+        aria-label="调整元件清单大小"
+        aria-controls="partsPanel"
+        title="拖动调整元件清单，双击恢复默认大小"
+      ></div>
+      <div id="schPanel" hidden>
         <div class="tools">
           <b>原理图</b
           ><select id="sheet" aria-label="原理图页"></select>
@@ -106,6 +130,16 @@
         </div>
       </div>
 
+      <div
+        id="sheetGrip"
+        class="grip"
+        role="separator"
+        tabindex="0"
+        aria-label="调整原理图宽度"
+        aria-controls="schPanel"
+        title="拖动调整原理图，双击恢复默认宽度"
+        hidden
+      ></div>
       <section>
         <div class="tools">
           <div class="switch">
@@ -165,6 +199,24 @@
         </footer>
       </section>
     </main>
+    <div id="layoutPanel" class="panel" hidden>
+      <label
+        >界面缩放<select id="uiScale">
+          <option value="80">80%</option>
+          <option value="90">90%</option>
+          <option value="100" selected>100%</option>
+          <option value="110">110%</option>
+          <option value="125">125%</option>
+          <option value="150">150%</option>
+          <option value="175">175%</option>
+          <option value="200">200%</option>
+        </select></label
+      >
+      <label><input id="switchSheet" type="checkbox" disabled />原理图</label>
+      <label><input id="switchList" type="checkbox" checked />元件清单</label>
+      <small>拖动分隔条调大小，双击恢复。按 M 放大或还原 PCB。</small>
+      <button id="resetLayout">恢复默认布局</button>
+    </div>
     <div id="layerPanel" class="panel" hidden>
       <strong>显示设置</strong>
       <label><input id="silk" type="checkbox" checked />丝印</label>
@@ -208,10 +260,15 @@
         一并拖入。只打开 PCB 时不显示原理图。文件仅在本机读取。需要在 PCB 中嵌入 STEP 才能显示原始模型。
       </p>
       <p>
-        悬停预览，单击锁定位号，双击聚焦。橙色表示选中，绿色表示已焊。合并同料后，勾选整行会修改该行全部可焊位号。要单焊一颗，请先点选下方位号。
+        悬停预览，单击锁定位号，双击聚焦。橙框表示选中。顶部可切换已焊高亮、暗色或原色。已焊位号带
+        ✓。合并同料后，勾选整行会修改该行全部可焊位号。要单焊一颗，请先点选下方位号。
       </p>
       <p>
         数字和字母组成的完整位号支持精确查找。多个位号可用空格分开。可用“焊盘”查看引脚网络和模型来源。
+      </p>
+      <p>
+        拖动分隔条调整原理图和元件清单，双击恢复。按 <kbd>M</kbd> 放大 PCB 工作区，再按一次或按
+        <kbd>Esc</kbd> 还原。点“布局”可单独收起侧栏或缩放整个界面。板图上的滚轮只缩放电路板。
       </p>
       <p>
         按住左键拖动，或按 Shift 并拖动右键，任意翻转 3D 板。右键或中键平移，滚轮缩放。 方向按钮每次转
