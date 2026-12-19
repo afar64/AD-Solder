@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
+import { verifyBoardLayout, verifyProjectLayout } from './workspace.mjs'
 const browser = await chromium.launch({
   channel: process.env.BROWSER_CHANNEL || 'chrome',
   headless: true,
@@ -26,14 +27,22 @@ try {
   const text = async (id) => p.locator('#' + id).innerText()
   const click = async (id) => p.locator('#' + id).click()
   const search = async (q) => p.locator('#search').fill(q)
+  const settle = () =>
+    p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  async function sampleCenter(id) {
+    await settle()
+    return p.locator('#' + id).evaluate((canvas) => {
+      const ctx = document.createElement('canvas').getContext('2d')
+      ctx.drawImage(canvas, canvas.width / 2 - 12, canvas.height / 2 - 12, 24, 24, 0, 0, 1, 1)
+      return [...ctx.getImageData(0, 0, 1, 1).data]
+    })
+  }
   async function verifyRotation() {
     const box = await p.locator('#scene').boundingBox()
     const x = box.x + box.width / 2
     const y = box.y + box.height / 2
     const d = Math.min(box.width, box.height)
     const part = await text('partName')
-    const settle = () =>
-      p.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
     const tilt = async () => parseInt(await text('inclination'), 10)
     const frame = async () =>
       p.evaluate(() => {
@@ -107,6 +116,7 @@ try {
     assert.ok(fs.statSync(path).size > 200)
   }
   assert.equal(await text('amount'), '0 / 43')
+  await verifyBoardLayout(p)
   await search('R1')
   assert.equal(await p.locator('.item').count(), 1)
   await click('toggle')
@@ -123,6 +133,33 @@ try {
   await p.locator('[data-view=top]').click()
   await p.locator('#scene').click()
   assert.match(await text('partName'), /U1/)
+  const appearance = p.locator('#doneStyle')
+  const selected = await sampleCenter('scene')
+  await click('toggle')
+  const bright = await sampleCenter('scene')
+  assert.ok(bright[1] > bright[0] + 60, 'selected, completed U1 must be green')
+  await appearance.selectOption('dim')
+  const dark = await sampleCenter('scene')
+  assert.ok(dark[1] < bright[1] - 60, 'dark 3D finish should affect the actual model')
+  await click('two')
+  const dimOverlay = await sampleCenter('overlay')
+  await appearance.selectOption('highlight')
+  const brightOverlay = await sampleCenter('overlay')
+  assert.ok(brightOverlay[1] > dimOverlay[1] + 100, '2D fill must follow appearance')
+  await click('three')
+  await p.locator('[data-view=top]').click()
+  await appearance.selectOption('original')
+  assert.deepEqual(await sampleCenter('scene'), selected)
+  assert.equal(await text('amount'), '1 / 43')
+  await appearance.selectOption('dim')
+  await click('undo')
+  assert.deepEqual(await sampleCenter('scene'), selected)
+  assert.equal(await text('amount'), '0 / 43')
+  await p.reload()
+  assert.equal(await appearance.inputValue(), 'dim')
+  await appearance.selectOption('highlight')
+  await search('U1')
+  console.log('Completed component colour, darkening, 2D fill, undo and preference reload passed')
   await click('pins')
   assert.equal(await p.locator('#detailsBody tr').count(), 49)
   await p.locator('#details [data-close]').click()
@@ -149,6 +186,7 @@ try {
     assert.equal(await p.locator('#sheet').inputValue(), '2')
     for (const width of [1920, 1366, 1280, 1050, 820]) {
       await p.setViewportSize({ width, height: 830 })
+      await settle()
       const sizes = await p.evaluate(() =>
         ['body', 'main', '#view', '#schematic', 'aside', '.tools', '#list'].map((sel) => {
           const n = document.querySelector(sel)
@@ -158,6 +196,7 @@ try {
       console.log('layout', width, sizes.map((r) => r.slice(1, 3).join('/')).join(' '))
       for (const [sel, w, sw, h] of sizes) {
         assert.ok(w > 100 && h > 25, sel)
+        if (sel === '#view') assert.ok(w >= 380, 'room for the central PCB')
         if (['body', 'main'].includes(sel)) assert.ok(sw <= w + 1, sel)
       }
       const orbit = await p.locator('#orbit').boundingBox()
@@ -166,6 +205,72 @@ try {
       assert.equal(await p.locator('#hint').isVisible(), true)
     }
     await p.setViewportSize({ width: 1700, height: 950 })
+    await p.locator('#type').selectOption('电感 / 磁珠')
+    await p.locator('.item').filter({ hasText: 'FERRITE BEAD' }).click()
+    await verifyProjectLayout(p)
+    const markers = p.locator('#schematic [data-ref]')
+    const boxes = await markers.evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const box = n.getBBox()
+        const rect = n.getBoundingClientRect()
+        const view = n.ownerSVGElement.viewBox.baseVal
+        const pane = document.getElementById('schematic').getBoundingClientRect()
+        return {
+          ref: n.dataset.ref,
+          x: box.x + box.width / 2,
+          y: box.y + box.height / 2,
+          w: box.width,
+          h: box.height,
+          visible:
+            rect.left >= pane.left &&
+            rect.right <= pane.right &&
+            rect.top >= pane.top &&
+            rect.bottom <= pane.bottom,
+          exported:
+            box.x >= view.x &&
+            box.x + box.width <= view.x + view.width &&
+            box.y >= view.y &&
+            box.y + box.height <= view.y + view.height,
+          cx: rect.left + rect.width / 2,
+          cy: rect.top + rect.height / 2,
+        }
+      }),
+    )
+    assert.deepEqual(boxes.map((b) => b.ref).sort(), ['FB1', 'FB2', 'FB3'])
+    for (const [ref, x, y] of [
+      ['FB1', 951, 675],
+      ['FB2', 1129, 1228],
+      ['FB3', 1139, 1333],
+    ]) {
+      const box = boxes.find((b) => b.ref === ref)
+      assert.ok(box.visible, ref)
+      assert.ok(box.exported, ref + ' cropped in SVG export')
+      // Includes three units of padding per side in the SVG overlay.
+      assert.deepEqual([box.x, box.y, box.w, box.h], [x, y, 86, 36], ref)
+    }
+    await save('dual', 'work/project-FB-group.png')
+    const fb2 = boxes.find((b) => b.ref === 'FB2')
+    await p.mouse.click(fb2.cx, fb2.cy)
+    assert.match(await text('partName'), /^FB2\s/)
+    assert.equal(await markers.count(), 1)
+    await save('dual', 'work/project-FB2.png')
+    await click('toggle')
+    const finished = p.locator('#schematic [data-done-ref]')
+    assert.equal(await finished.getAttribute('data-done-ref'), 'FB2')
+    assert.equal(await finished.getAttribute('stroke'), '#fa6705')
+    await appearance.selectOption('dim')
+    assert.equal(await finished.getAttribute('fill'), '#334155')
+    assert.equal(await p.locator('.item input:indeterminate').count(), 1)
+    await appearance.selectOption('highlight')
+    assert.equal(await finished.getAttribute('fill'), '#029269')
+    await click('undo')
+    assert.equal(await finished.count(), 0)
+    assert.equal(await text('amount'), '0 / 96')
+    await search('L1')
+    assert.equal(await markers.getAttribute('data-ref'), 'L1')
+    assert.equal(await markers.getAttribute('height'), '29')
+    await click('clear')
+    console.log('PrjPcb: FB1/2/3 body extents, grouped fit, FB2 reverse pick and L1 passed')
     assert.equal(await p.locator('#variant option').count(), 3)
     await p.locator('#variant').selectOption('1')
     assert.equal(await text('amount'), '0 / 92')
@@ -222,6 +327,7 @@ try {
     check(other)
     await other.goto(pathToFileURL('work/board-export.html').href)
     assert.equal(await other.locator('#amount').innerText(), '1 / 96')
+    assert.equal(await other.locator('#schematic [data-done-ref]').getAttribute('data-done-ref'), 'R1')
     assert.match(await other.locator('#modelStatus').innerText(), /STEP 95/)
     assert.match(await other.locator('#schCount').innerText(), /106 \/ 106/)
     await other.close()

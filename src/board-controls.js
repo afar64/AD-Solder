@@ -37,7 +37,11 @@ export function bindBoardControls(viewer, pick, hover) {
   }
   const zoom = (f, x, y) => {
     const rect = canvas.getBoundingClientRect()
-    viewer.zoom(f, x - rect.left - rect.width / 2, y - rect.top - rect.height / 2)
+    viewer.zoom(
+      f,
+      ((x - rect.left) / rect.width - 0.5) * viewer.width,
+      ((y - rect.top) / rect.height - 0.5) * viewer.height,
+    )
   }
   canvas.addEventListener('contextmenu', (e) => e.preventDefault())
   canvas.addEventListener(
@@ -74,8 +78,9 @@ export function bindBoardControls(viewer, pick, hover) {
     }
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return
     drag.moved = true
-    const dx = e.clientX - last.clientX,
-      dy = e.clientY - last.clientY
+    const rect = canvas.getBoundingClientRect()
+    const dx = ((e.clientX - last.clientX) * viewer.width) / rect.width,
+      dy = ((e.clientY - last.clientY) * viewer.height) / rect.height
     pointers.set(e.pointerId, e)
     if (pointers.size === 2) {
       const other = [...pointers.values()].find((p) => p !== e)

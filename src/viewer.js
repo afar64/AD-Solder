@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { bindBoardControls, orbit, pan, zoomAt } from './board-controls.js'
 import { substrate } from './board.js'
-import { geometry, partGroup, mount } from './packages.js'
+import { geometry, partGroup, mount, styleMaterial } from './packages.js'
 import { rad } from './core.js'
 
 export class Viewer {
@@ -12,7 +12,6 @@ export class Viewer {
       alpha: true,
       preserveDrawingBuffer: true,
     }))
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio))
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = T.PCFShadowMap
     // The board and lights stay fixed while the camera orbits. Rebuild the
@@ -43,6 +42,7 @@ export class Viewer {
       copper: true,
       mode: '3d',
       display: 'all',
+      doneStyle: 'highlight',
       mask: '',
       tags: false,
       showSkip: false,
@@ -137,7 +137,9 @@ export class Viewer {
     if (!w || !h) return
     this.width = w
     this.height = h
-    this.renderer.setSize(w, h, false)
+    // Preserve pixel density when zooming the entire interface in WebView2.
+    const scale = this.host.getBoundingClientRect().width / w
+    this.renderer.setDrawingBufferSize(w, h, Math.min(2, devicePixelRatio * scale))
     this.cover.width = this.renderer.domElement.width
     this.cover.height = this.renderer.domElement.height
     const hw = Math.max(this.board.w * 1.18, (this.board.h * 1.25 * w) / h) / 2,
@@ -298,17 +300,8 @@ export class Viewer {
       if (!obj.visible) continue
       this.visible.push(obj)
       const mark = selected.has(p)
-      obj.traverse((o) => {
-        if (!o.material?.emissive) return
-        o.material.emissive.setHex(mark ? 0xff881c : 0x000000)
-        const ghost = s.ghost && !mark && selected.size > 0
-        if (o.material.transparent !== ghost) {
-          o.material.transparent = ghost
-          o.material.needsUpdate = true
-        }
-        o.material.opacity = ghost ? 0.22 : 1
-        o.material.depthWrite = !ghost
-      })
+      const ghost = s.ghost && !mark && selected.size > 0
+      obj.traverse((o) => styleMaterial(o.material, done && s.doneStyle, mark, ghost))
     }
     this.request()
   }
@@ -363,19 +356,24 @@ export class Viewer {
         this.project(x + u * Math.cos(a) - v * Math.sin(a), y + u * Math.sin(a) + v * Math.cos(a), z),
       )
       const minY = Math.min(...corners.map((t) => t[1]))
-      const color = mark ? '#ffbd48' : done ? '#4df0b8' : '#dcf6ff'
+      const finish = done && show && this.s.doneStyle
+      const dim = finish === 'dim'
+      const color = mark ? '#ffbd48' : dim ? '#9fadc1' : done ? '#4df0b8' : '#dcf6ff'
       if (mark || flat) {
         c.beginPath()
         for (const v of corners) c.lineTo(...v)
         c.closePath()
-        if (mark || done) {
-          c.fillStyle = mark ? '#ffa5073b' : '#0cf1a94d'
+        if (flat && (dim || finish === 'highlight')) {
+          c.fillStyle = dim ? '#081526c9' : '#00ea9c85'
+          c.fill()
+        } else if (mark && (!finish || finish === 'original')) {
+          c.fillStyle = '#ffa5073b'
           c.fill()
         }
         c.strokeStyle = color
         c.lineWidth = mark ? 2.3 : 1.1
         c.stroke()
-      } else if (done && obj.visible) {
+      } else if (finish === 'original' && obj.visible) {
         c.fillStyle = color
         c.beginPath()
         c.arc(cx, cy, 3.8, 0, Math.PI * 2)
@@ -383,7 +381,7 @@ export class Viewer {
       }
       if (mark || this.s.tags || flat) {
         const y0 = mark ? minY - 14 : cy
-        tags.push({ x: cx, y: y0, text: p.ref, mark, color })
+        tags.push({ x: cx, y: y0, text: done ? '✓ ' + p.ref : p.ref, mark, color })
       }
     }
     c.font = 'bold 12px Consolas,monospace'

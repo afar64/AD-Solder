@@ -16,6 +16,7 @@
 2. 在 AD 24.5 打开已保存的 `.PrjPcb`，激活目标 `.PcbDoc`。可先单选一个元件。
 3. 双击 **outputs\AD-Solder\Run-AD24.cmd**，进入 **AD-Solder.3D** 标签。无需手动分屏。若脚本入口受限，可在 AD 中打开 `outputs\AD-Solder\AD-Solder.PrjScr`，运行 `Solder.pas > RunSolder`。
 4. 在板上按住**左键拖动**旋转，滚轮缩放，右键平移。双击元件放大，按 `F` 恢复整板。点 **3D** 回到默认斜视。
+5. 拖动两侧分隔条调整原理图和清单。点 **放大 PCB** 或按 `M` 临时收起两栏，按 `Esc` 还原。点 **布局** 可缩放整个界面。顶部 **已焊高亮** 可切换为 **已焊暗色** 或 **已焊原色**。
 
 没有 AD 也能体验。只安装 Node.js 24 后，在源码根目录运行以下命令，再用支持 WebGL 2 的浏览器打开 `outputs/AD-Solder.html`。
 
