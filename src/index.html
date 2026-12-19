@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; worker-src blob:; connect-src 'none'; object-src 'none'; base-uri 'none'"
+    />
+    <title>焊点 · AD 焊接助手</title>
+    <style>
+      /*STYLES*/
+    </style>
+  </head>
+  <body>
+    <div id="startup" hidden>
+      <strong>焊点 · AD 焊接助手</strong>
+      <span id="startStatus">正在读取工程、原理图和三维模型…</span>
+      <button id="startOpen">选择其他工程</button>
+    </div>
+    <header>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="34" height="34" rx="9" fill="#1965e6" />
+          <g stroke="white" stroke-width="2.2">
+            <path d="M7 12h6l5 5v11m10-4h-5V12" />
+            <circle cx="10" cy="23" r="3" />
+            <circle cx="23" cy="10" r="2.5" />
+          </g>
+        </svg>
+        <h1>焊点 <span>AD 焊接助手</span></h1>
+      </div>
+      <div id="name"></div>
+      <select id="variant" title="按装配变体设置不装件和替代料" aria-label="装配变体" hidden></select>
+      <div class="actions">
+        <button id="open" class="primary"><i data-icon="open"></i>打开工程</button>
+        <input type="file" id="file" accept=".pcbdoc,.prjpcb,.schdoc" multiple hidden />
+        <input type="file" id="folder" webkitdirectory multiple hidden /><button
+          id="openFolder"
+          title="读取工程目录"
+        >
+          工程目录</button
+        ><button id="switchSheet" hidden>隐藏原理图</button>
+        <button id="export"><i data-icon="save"></i>导出</button>
+        <button id="help" aria-label="使用说明" title="使用说明"><i data-icon="help"></i></button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <div class="filters">
+          <div class="row">
+            <strong>元件清单</strong><small id="summary"></small><span class="space"></span
+            ><label><input type="checkbox" id="group" checked />合并同料</label>
+          </div>
+          <div class="search">
+            <i data-icon="search"></i
+            ><input
+              type="search"
+              id="search"
+              placeholder="搜索位号、料号、值、封装、网络"
+              aria-label="搜索元件"
+            /><kbd>/</kbd>
+          </div>
+          <div class="row">
+            <select id="type" aria-label="元件分类">
+              <option value="">全部分类</option>
+            </select>
+            <select id="side" aria-label="板面">
+              <option value="">双面</option>
+              <option value="top">顶层</option>
+              <option value="bottom">底层</option>
+            </select>
+            <button id="clear" title="清除筛选条件">重置筛选</button>
+          </div>
+          <div id="tabs" class="row" role="group" aria-label="焊接状态">
+            <button data-status="">全部</button><button data-status="todo">待焊</button
+            ><button data-status="done">已焊</button><button data-status="skip">不装</button>
+          </div>
+        </div>
+        <div class="listHead"><span>焊接</span><span>元件值 / 封装 / 位号</span><span>进度</span></div>
+        <div id="list"></div>
+        <div class="progress">
+          <div class="row">
+            <strong>焊接进度</strong><span class="space"></span><span id="amount"></span
+            ><b id="percent"></b>
+          </div>
+          <progress id="bar" max="100" value="0"></progress>
+          <div class="row">
+            <small id="saved">进度仅保存在本机</small><span class="space"></span
+            ><button id="undo">撤销</button><button id="reset">清空进度</button>
+          </div>
+        </div>
+      </aside>
+      <div id="schPanel">
+        <div class="tools">
+          <b>原理图</b
+          ><select id="sheet" aria-label="原理图页"></select>
+          <button id="schLink" title="定位当前元件"><i data-icon="aim"></i></button>
+          <button id="schFit" title="显示整页"><i data-icon="fit"></i></button>
+        </div>
+        <div id="sheetWarning" role="alert" hidden></div>
+        <div id="schematic"></div>
+        <div class="row" id="schStatus">
+          <span id="schCount"></span><span class="space"></span> <button id="schMinus">−</button
+          ><button id="schPlus">＋</button>
+        </div>
+      </div>
+
+      <section>
+        <div class="tools">
+          <div class="switch">
+            <button id="three" class="on" title="返回三维斜视图">3D</button><button id="two">2D</button>
+          </div>
+          <div class="switch">
+            <button data-view="top">顶面</button><button data-view="bottom">底面</button
+            ><button data-view="iso" class="on">斜视</button>
+          </div>
+          <button id="rotate" title="逆时针旋转视图 90°"><i data-icon="turn"></i>90°</button>
+          <span class="space"></span>
+          <select id="display" aria-label="模型显示范围">
+            <option value="all">全部元件</option>
+            <option value="todo">仅待焊</option>
+            <option value="done">仅已焊</option>
+            <option value="none">裸板</option>
+          </select>
+          <button id="layers"><i data-icon="layers"></i>图层</button>
+        </div>
+        <div class="stage">
+          <div id="view"></div>
+          <div id="info">
+            <span id="face">顶面</span><span id="inclination"></span><span id="size"></span>
+          </div>
+          <div id="hint">左键拖动旋转 · 右键平移 · 滚轮缩放</div>
+          <div id="notice" role="status" hidden></div>
+          <div id="tip" hidden></div>
+          <div id="orbit" class="nav" role="group" aria-label="三维旋转">
+            <button data-orbit="-1,0" title="向左旋转 15°" aria-label="向左旋转">←</button>
+            <button data-orbit="0,-1" title="向上翻转 15°" aria-label="向上翻转">↑</button>
+            <button data-orbit="0,1" title="向下翻转 15°" aria-label="向下翻转">↓</button>
+            <button data-orbit="1,0" title="向右旋转 15°" aria-label="向右旋转">→</button>
+            <button id="spin" aria-pressed="false" title="连续旋转，拖动停止">自动旋转</button>
+          </div>
+          <div class="nav" id="zoomNav">
+            <button id="plus" title="放大">＋</button><small id="scale"></small
+            ><button id="minus" title="缩小">−</button
+            ><button id="fit" title="适应整板 (F)"><i data-icon="fit"></i></button
+            ><button id="aim" title="聚焦已选元件 (Z)"><i data-icon="aim"></i></button>
+          </div>
+          <div id="loading" hidden><span></span><b>解析电路板…</b><button id="cancel">取消</button></div>
+          <div id="drop" hidden>松开以导入 .PcbDoc</div>
+        </div>
+        <div class="detail">
+          <div class="row">
+            <h2 id="partName">选择元件</h2>
+            <span id="partStatus"></span><span class="space"></span><button id="pins">焊盘</button
+            ><button id="back" title="上一项 (←)">‹</button
+            ><button id="next" title="下一项 (→)">›</button
+            ><button id="toggle" class="primary">标记已焊</button>
+          </div>
+          <div id="desc">在清单或板上选择元件</div>
+          <div id="chips"></div>
+        </div>
+        <footer>
+          <span id="modelStatus"></span><span class="space"></span><span class="offline">本机离线</span>
+        </footer>
+      </section>
+    </main>
+    <div id="layerPanel" class="panel" hidden>
+      <strong>显示设置</strong>
+      <label><input id="silk" type="checkbox" checked />丝印</label>
+      <label><input id="copper" type="checkbox" checked />表层走线</label>
+      <label><input id="tags" type="checkbox" />辅助位号</label>
+      <label><input id="showSkip" type="checkbox" />显示不装件</label>
+      <label><input id="ghost" type="checkbox" />淡化未选模型</label>
+      <label
+        >阻焊<select id="mask">
+          <option value="">原色</option>
+          <option value="#116349">绿色</option>
+          <option value="#1b3b82">蓝色</option>
+          <option value="#242930">黑色</option>
+          <option value="#882e31">红色</option>
+          <option value="#5d3189">紫色</option>
+        </select></label
+      >
+    </div>
+    <div id="exportPanel" class="panel" hidden>
+      <button id="html">离线焊接页 · HTML</button>
+      <button id="csv">清单与进度 · CSV</button>
+      <button id="dual" hidden>原理图与板图 · PNG</button>
+      <button id="png">当前板图 · PNG</button>
+      <button id="save">备份进度 · JSON</button>
+      <button id="restore">导入进度…</button>
+      <input type="file" hidden id="backup" accept=".json" />
+      <small>离线页包含板图、元件数据和当前进度。请妥善保管。</small>
+    </div>
+    <dialog id="choices">
+      <h2>选择工程或电路板</h2>
+      <div id="choiceList"></div>
+      <button data-close>取消</button>
+    </dialog>
+    <dialog id="helpDialog">
+      <div class="row">
+        <h2>使用说明</h2>
+        <span class="space"></span><button data-close>关闭</button>
+      </div>
+      <p>
+        桌面版直接打开 <b>.PrjPcb</b>。离线网页请选择工程目录，或将项目文件、.PcbDoc 和关联的 .SchDoc
+        一并拖入。只打开 PCB 时不显示原理图。文件仅在本机读取。需要在 PCB 中嵌入 STEP 才能显示原始模型。
+      </p>
+      <p>
+        悬停预览，单击锁定位号，双击聚焦。橙色表示选中，绿色表示已焊。合并同料后，勾选整行会修改该行全部可焊位号。要单焊一颗，请先点选下方位号。
+      </p>
+      <p>
+        数字和字母组成的完整位号支持精确查找。多个位号可用空格分开。可用“焊盘”查看引脚网络和模型来源。
+      </p>
+      <p>
+        按住左键拖动，或按 Shift 并拖动右键，任意翻转 3D 板。右键或中键平移，滚轮缩放。 方向按钮每次转
+        15°。点“自动旋转”连续查看，拖动停止。点击“3D”恢复斜视整板。焊接前请按实物核实板面、引脚
+        1、极性和不装件。估算封装用于定位，不提供可靠的方向和高度。
+      </p>
+      <p>
+        <kbd>/</kbd> 查找　<kbd>←</kbd> <kbd>→</kbd> 切换　<kbd>空格</kbd> 勾选　<kbd>F</kbd> 整板　<kbd
+          >Z</kbd
+        >
+        聚焦　<kbd>Esc</kbd> 取消选择　<kbd>Ctrl Z</kbd> 撤销
+      </p>
+      <p>
+        装配变体按工程文件内的位号和 UID
+        识别，不装件从进度中排除。替代料只更新料号提示，保留原始板卡的焊盘和三维外形。装配前须核对正式变体
+        BOM。
+      </p>
+      <p>进度按 PCB 文件内容在浏览器本地隔离。换浏览器、移动文件或清缓存前请备份 JSON。</p>
+      <div class="row"><button id="demo">打开示例板</button><button id="licenses">开源声明</button></div>
+    </dialog>
+    <dialog id="details">
+      <div class="row">
+        <h2 id="detailTitle"></h2>
+        <span class="space"></span><button data-close>关闭</button>
+      </div>
+      <div id="detailsBody"></div>
+    </dialog>
+    <dialog id="confirm">
+      <p id="ask"></p>
+      <form method="dialog" class="row">
+        <button value="cancel">取消</button><button value="yes" class="primary">确定</button>
+      </form>
+    </dialog>
+    <script id="package" type="application/octet-stream"></script>
+    <script id="kernel" type="application/octet-stream">
+      KERNEL_DATA
+    </script>
+    <script id="parser" type="application/x-worker">
+      PARSER_DATA
+    </script>
+    <script id="modeler" type="application/x-worker">
+      MODELER_DATA
+    </script>
+    <script id="copyright" type="text/plain">
+      LICENSE_DATA
+    </script>
+    <script>
+      APP_DATA
+    </script>
+  </body>
+</html>

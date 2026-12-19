@@ -1,0 +1,11 @@
+[Design]
+Version=1.0
+HierarchyMode=0
+
+[Document1]
+DocumentPath=Solder.pas
+AnnotationEnabled=1
+AnnotateStartValue=1
+AnnotateScope=All
+DoLibraryUpdate=0
+DoDatabaseUpdate=0

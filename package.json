@@ -1,0 +1,37 @@
+{
+  "name": "ad-solder-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/afar64/AD-Solder.git"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "node tests/browser.mjs",
+    "build:native": "node scripts/native.mjs",
+    "build:windows": "npm run build && npm run build:native && pwsh -NoProfile -File scripts/desktop.ps1",
+    "test:project": "node tests/uno.mjs && node tests/browser.mjs --project",
+    "test:windows": "pwsh -NoProfile -File tests/windows.ps1",
+    "format": "prettier --write src tests/*.mjs scripts/*.mjs native/form.mjs"
+  },
+  "dependencies": {
+    "@sunbox/occt-import-js": "0.0.29",
+    "altium-toolkit": "1.4.26",
+    "fflate": "0.8.2",
+    "three": "0.183.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3"
+  },
+  "prettier": {
+    "semi": false,
+    "singleQuote": true,
+    "printWidth": 105
+  }
+}
